@@ -39,6 +39,7 @@ enum MatrixProps
 #include <thrust/sequence.h>
 #include <thrust/scan.h>
 #include <thrust/iterator/zip_iterator.h>
+#include <thrust/tuple.h>
 #include <thrust/copy.h>
 #include <vector.h>
 #include <error.h>
