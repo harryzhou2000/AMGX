@@ -9,6 +9,15 @@ FILE(GLOB_RECURSE SRCS "*.cu")
 list(FILTER SRCS EXCLUDE REGEX "/src/tests/")
 list(FILTER SRCS EXCLUDE REGEX "/utest.cu")
 
+# Keep one independently compilable CUDA TU per supported native block width.
+set(matvec_cases "")
+foreach(width IN ITEMS 2 3 4 5 6 7 8 9 19)
+    configure_file(block_matvec/width.cu.in block_matvec_w${width}.cu @ONLY)
+    list(APPEND SRCS "${CMAKE_CURRENT_BINARY_DIR}/block_matvec_w${width}.cu")
+    string(APPEND matvec_cases "case ${width}: return &launch<${width}>;\n")
+endforeach()
+configure_file(block_matvec/select.cu.in block_matvec_select.cu @ONLY)
+list(APPEND SRCS "${CMAKE_CURRENT_BINARY_DIR}/block_matvec_select.cu")
 target_sources(amgx_libs PRIVATE ${SRCS})
 
 target_include_directories(amgx_libs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../include)

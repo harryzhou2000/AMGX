@@ -13,6 +13,7 @@
 #include <device_properties.h>
 
 #include <amgx_cusparse.h>
+#include "block_matvec/launch.h"
 
 #include <amgx_types/util.h>
 
@@ -531,6 +532,18 @@ __global__ void offset_by_col_off(int nrows, int* rows, const int* bsrRowPtr)
     rows[i] = bsrRowPtr[i] - bsrRowPtr[0];
 }
 
+// Coarse matrices inherit the resource configuration of their fine matrix.
+template<class TConfig>
+static block_matvec::Launcher nativeMatvec(const Matrix<TConfig> &A, int rowOff, int nrows)
+{
+    auto *resources = A.getResources();
+    if (!resources || !A.is_matrix_singleGPU() || rowOff != 0 || nrows != A.get_num_rows() ||
+        A.getBlockFormat() != ROW_MAJOR || A.get_block_dimx() != A.get_block_dimy())
+        return nullptr;
+    const int policy = resources->getResourcesConfig()->template getParameter<int>("native_block_matvec", "default");
+    return block_matvec::select(policy, A.get_block_dimx(), resources->getDevice(0));
+}
+
 template< class TConfig >
 void Cusparse::bsrmv_internal( const typename TConfig::VecPrec alphaConst,
                                const Matrix<TConfig> &A,
@@ -553,6 +566,20 @@ void Cusparse::bsrmv_internal( const typename TConfig::VecPrec alphaConst,
     }
 
     bool has_offdiag = nnz != 0;
+
+    if constexpr (TConfig::mode == AMGX_mode_dDDI)
+    {
+        if (const auto launch = nativeMatvec(A, rowOff, nrows))
+        {
+            if (has_offdiag)
+                launch({nrows, A.row_offsets.raw(), A.col_indices.raw(), A.values.raw(),
+                        x.raw(), y.raw(), alphaConst, betaConst}, stream);
+            if (A.hasProps(DIAG))
+                launch({nrows, nullptr, nullptr, A.values.raw() + size_t(A.diagOffset()) * A.get_block_size(),
+                        x.raw(), y.raw(), alphaConst, has_offdiag ? 1.0 : betaConst}, stream);
+            return;
+        }
+    }
 
     if (has_offdiag )
     {
@@ -745,6 +772,15 @@ void Cusparse::bsrmv_internal( const typename TConfig::VecPrec alphaConst,
     int rowOff, nrows, nnz;
     A.getOffsetAndSizeForView(view, &rowOff, &nrows);
     A.getNnzForView(view, &nnz);
+
+    if constexpr (TConfig::mode == AMGX_mode_dDDI)
+    {
+        if (const auto launch = nativeMatvec(A, rowOff, nrows))
+        {
+            launch({nrows, nullptr, nullptr, E.raw(), x.raw(), y.raw(), alphaConst, betaConst}, stream);
+            return;
+        }
+    }
 
     cusparseDirection_t direction = A.getBlockFormat() == ROW_MAJOR ? CUSPARSE_DIRECTION_ROW : CUSPARSE_DIRECTION_COLUMN;
 

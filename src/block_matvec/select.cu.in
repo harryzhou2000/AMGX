@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include "@CMAKE_CURRENT_SOURCE_DIR@/block_matvec/launch.h"
+#include <error.h>
+#include <cstring>
+
+namespace amgx { namespace block_matvec {
+
+Launcher select(int policy, int width, int device)
+{
+    if (policy == 1) return nullptr;
+    if (policy == 0)
+    {
+        if (width != 6) return nullptr;
+        thread_local int cached_device = -1;
+        thread_local bool qualified = false;
+        if (cached_device != device)
+        {
+            cudaDeviceProp props{};
+            cudaGetDeviceProperties(&props, device);
+            cudaCheckError();
+            qualified = props.major == 8 && props.minor == 0 && std::strstr(props.name, "A100");
+            cached_device = device;
+        }
+        if (!qualified) return nullptr;
+    }
+    switch (width)
+    {
+@matvec_cases@
+        default: return nullptr;
+    }
+}
+
+} }

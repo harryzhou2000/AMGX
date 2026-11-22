@@ -310,6 +310,7 @@ inline void registerParameters()
     bool_flag_values.push_back(0);
     bool_flag_values.push_back(1);
     //Register Determinism and Exception Handling Parameters
+    AMG_Config::registerParameter<int>("native_block_matvec", "FP64 single-device block matvec: 0 qualified automatic, 1 vendor, 2 native for supported widths", 0, std::vector<int>{0, 1, 2});
     AMG_Config::registerParameter<int>("determinism_flag", "a flag that forces the various aggregators and matrix coloring algorithms to be deterministic (0:non-deterministic, 1:deterministic) <0>", 0, bool_flag_values);
     AMG_Config::registerParameter<int>("exception_handling", "a flag that forces internal exception processing instead of returning error codes(1:internal, 0:external)", 0, bool_flag_values);
     //Register System Parameters (fine level consolidation)

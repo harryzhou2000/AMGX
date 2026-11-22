@@ -107,3 +107,16 @@ of the Galerkin product and refreshes the Jacobi smoother inverses. Callers
 create a new matrix and hierarchy when the graph or geometric strengths change.
 The diagnostic `examples/validate_geometry_hierarchy.py` compares each layer
 against CPU edge and matrix sums and checks a refreshed cycle against fresh setup.
+
+### Single-device FP64 block products
+
+The resource parameter `native_block_matvec` accepts 0 (automatic), 1
+(vendor reference), or 2 (native for supported full-view products). Automatic
+selection currently uses the native width-six route on A100. The native
+catalog contains square row-major widths 2, 3, 4, 5, 6, 7, 8, 9 and 19 with
+FP64 matrices/vectors and int32 indices. A warp computes a sparse row. A
+separately stored diagonal or supplied inverse block uses one thread per
+scalar output, with paired loads only when both stride and addresses allow.
+Both products use the supplied stream and current numeric storage. Existing
+dedicated smoother paths (including 4x4), masked/partial views and other
+arithmetic types retain their provider implementations.
