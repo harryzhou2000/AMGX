@@ -5,12 +5,26 @@
 
 namespace amgx { namespace block_matvec {
 
-Launcher select(int policy, int width, int device)
+// A100 AFF8-02 hierarchy, including full coarse levels and true-neighbor fine
+// windows. Row count describes launch occupancy and block degree describes work.
+static bool preferVendorSparse(int width, int rows, int blocks)
+{
+    switch (width)
+    {
+        case 2:
+        case 4: return rows > 8192;
+        case 3: return rows <= 1024 || (rows > 8192 && blocks >= 6LL * rows && blocks < 8LL * rows);
+        case 9: return rows <= 1024;
+        default: return false;
+    }
+}
+
+Launcher select(int policy, int width, int device, Operand operand, int rows, int blocks)
 {
     if (policy == 1) return nullptr;
     if (policy == 0)
     {
-        if (width != 6) return nullptr;
+        if (operand == Operand::Sparse && preferVendorSparse(width, rows, blocks)) return nullptr;
         thread_local int cached_device = -1;
         thread_local bool qualified = false;
         if (cached_device != device)

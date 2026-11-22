@@ -534,14 +534,14 @@ __global__ void offset_by_col_off(int nrows, int* rows, const int* bsrRowPtr)
 
 // Coarse matrices inherit the resource configuration of their fine matrix.
 template<class TConfig>
-static block_matvec::Launcher nativeMatvec(const Matrix<TConfig> &A, int rowOff, int nrows)
+static block_matvec::Launcher nativeMatvec(const Matrix<TConfig> &A, int rowOff, int nrows, int nnz, block_matvec::Operand operand)
 {
     auto *resources = A.getResources();
     if (!resources || !A.is_matrix_singleGPU() || rowOff != 0 || nrows != A.get_num_rows() ||
         A.getBlockFormat() != ROW_MAJOR || A.get_block_dimx() != A.get_block_dimy())
         return nullptr;
     const int policy = resources->getResourcesConfig()->template getParameter<int>("native_block_matvec", "default");
-    return block_matvec::select(policy, A.get_block_dimx(), resources->getDevice(0));
+    return block_matvec::select(policy, A.get_block_dimx(), resources->getDevice(0), operand, nrows, nnz);
 }
 
 template< class TConfig >
@@ -567,35 +567,32 @@ void Cusparse::bsrmv_internal( const typename TConfig::VecPrec alphaConst,
 
     bool has_offdiag = nnz != 0;
 
-    if constexpr (TConfig::mode == AMGX_mode_dDDI)
+    if (has_offdiag)
     {
-        if (const auto launch = nativeMatvec(A, rowOff, nrows))
+        block_matvec::Launcher sparse = nullptr;
+        if constexpr (TConfig::mode == AMGX_mode_dDDI)
         {
-            if (has_offdiag)
-                launch({nrows, A.row_offsets.raw(), A.col_indices.raw(), A.values.raw(),
+            sparse = nativeMatvec(A, rowOff, nrows, nnz, block_matvec::Operand::Sparse);
+            if (sparse)
+                sparse({nrows, A.row_offsets.raw(), A.col_indices.raw(), A.values.raw(),
                         x.raw(), y.raw(), alphaConst, betaConst}, stream);
-            if (A.hasProps(DIAG))
-                launch({nrows, nullptr, nullptr, A.values.raw() + size_t(A.diagOffset()) * A.get_block_size(),
-                        x.raw(), y.raw(), alphaConst, has_offdiag ? 1.0 : betaConst}, stream);
-            return;
         }
-    }
-
-    if (has_offdiag )
-    {
-        bsrmv( Cusparse::get_instance().m_handle,  direction, CUSPARSE_OPERATION_NON_TRANSPOSE,
-               nrows, A.get_num_cols(), nnz, &alphaConst,
-               A.cuMatDescr,
-               A.values.raw(),
-               A.m_seq_offsets.raw() + rowOff,
-               A.row_offsets.raw() + rowOff,
-               A.col_indices.raw(),
-               rowOff,
-               A.get_block_dimx(),
-               x.raw(),
-               &betaConst,
-               y.raw() + rowOff * A.get_block_dimx(),
-               stream);
+        if (!sparse)
+        {
+            bsrmv( Cusparse::get_instance().m_handle,  direction, CUSPARSE_OPERATION_NON_TRANSPOSE,
+                   nrows, A.get_num_cols(), nnz, &alphaConst,
+                   A.cuMatDescr,
+                   A.values.raw(),
+                   A.m_seq_offsets.raw() + rowOff,
+                   A.row_offsets.raw() + rowOff,
+                   A.col_indices.raw(),
+                   rowOff,
+                   A.get_block_dimx(),
+                   x.raw(),
+                   &betaConst,
+                   y.raw() + rowOff * A.get_block_dimx(),
+                   stream);
+        }
     }
 
     if (A.hasProps(DIAG))
@@ -609,6 +606,16 @@ void Cusparse::bsrmv_internal( const typename TConfig::VecPrec alphaConst,
         else
         {
             beta = types::util<ValueTypeB>::get_one();
+        }
+
+        if constexpr (TConfig::mode == AMGX_mode_dDDI)
+        {
+            if (const auto diagonal = nativeMatvec(A, rowOff, nrows, nrows, block_matvec::Operand::Diagonal))
+            {
+                diagonal({nrows, nullptr, nullptr, A.values.raw() + size_t(A.diagOffset()) * A.get_block_size(),
+                          x.raw(), y.raw(), alphaConst, beta}, stream);
+                return;
+            }
         }
 
         bsrmv( Cusparse::get_instance().m_handle,  direction, CUSPARSE_OPERATION_NON_TRANSPOSE,
@@ -775,7 +782,7 @@ void Cusparse::bsrmv_internal( const typename TConfig::VecPrec alphaConst,
 
     if constexpr (TConfig::mode == AMGX_mode_dDDI)
     {
-        if (const auto launch = nativeMatvec(A, rowOff, nrows))
+        if (const auto launch = nativeMatvec(A, rowOff, nrows, nrows, block_matvec::Operand::Diagonal))
         {
             launch({nrows, nullptr, nullptr, E.raw(), x.raw(), y.raw(), alphaConst, betaConst}, stream);
             return;

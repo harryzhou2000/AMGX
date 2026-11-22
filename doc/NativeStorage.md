@@ -112,7 +112,15 @@ against CPU edge and matrix sums and checks a refreshed cycle against fresh setu
 
 The resource parameter `native_block_matvec` accepts 0 (automatic), 1
 (vendor reference), or 2 (native for supported full-view products). Automatic
-selection currently uses the native width-six route on A100. The native
+selection on A100 uses native direct diagonal products at every qualified
+width. Sparse products at widths 2 and 4 use cuSPARSE above 8192 rows.
+Widths 3 and 9 use cuSPARSE at 1024 rows or fewer. Width 3 also uses cuSPARSE
+above 8192 rows at a mean degree in [6,8). Remaining eligible sparse
+products use the native warp kernel. These rounded crossover thresholds
+come from seven AFF8-02 aggregation levels. Override the choice for new
+hardware or different graphs. Automatic mode retains the vendor fallback on
+other devices. Native products use CUDA SIMT FP64 FMA and warp shuffles.
+They can run on other SMs covered by the build and driver. The native
 catalog contains square row-major widths 2, 3, 4, 5, 6, 7, 8, 9 and 19 with
 FP64 matrices/vectors and int32 indices. A warp computes a sparse row. A
 separately stored diagonal or supplied inverse block uses one thread per

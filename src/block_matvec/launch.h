@@ -19,6 +19,7 @@ template<int Width>
 void launch(const Product &product, cudaStream_t stream);
 
 using Launcher = void (*)(const Product &, cudaStream_t);
-Launcher select(int policy, int width, int device);
+enum class Operand { Sparse, Diagonal };
+Launcher select(int policy, int width, int device, Operand operand, int rows, int blocks);
 
 } }

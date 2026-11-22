@@ -410,6 +410,8 @@ class AMG_Setup
                 }
 
                 nextLevel->setup();
+                // The level matrix borrows the same single-device resource and dispatch policy.
+                nextLevel->getA().setResources(level->getA().getResources());
                 // Move to the next level.
                 prev_level = level;
                 level = nextLevel;
