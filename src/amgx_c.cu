@@ -3161,7 +3161,7 @@ extern "C" {
                     auto &m = level->getA();
                     auto *smooth = level->getSmoother();
                     levels[n] = {n, m.get_num_rows(), m.get_num_nz(), m.get_block_dimy(),
-                        m.numeric_owned_bytes(), m.numeric_borrowed_bytes(), m.pattern_capacity_bytes(),
+                        m.numeric_owned_bytes(), m.numeric_borrowed_bytes(), m.pattern_capacity_bytes() + aggregation::retainedRAPStorageBytes(m),
                         smooth ? smooth->inverse_storage_bytes() : 0, level->transfer_storage_bytes(),
                         level->cycle_storage_bytes() + (smooth ? smooth->workspace_storage_bytes() : 0)};
                 }

@@ -561,7 +561,7 @@ __global__ void matinv_matrix_per_thread_no_pivot (const T *A, T *Ainv, int batc
 
 template<typename IndexType, typename ValueTypeA, int threads_per_block, int halfwarps_per_block>
 __global__
-void setupBlockJacobiSmoothbBigBlockDiaCsrKernel(const IndexType *row_offsets, const IndexType *column_indices, const ValueTypeA *values, const IndexType *dia_indices, ValueTypeA *Dinv, const int num_block_rows, int bsize, int bsize_sq, ValueTypeA *temp1)
+void setupBlockJacobiSmoothbBigBlockDiaCsrKernel(const IndexType *row_offsets, const IndexType *column_indices, const ValueTypeA *values, const IndexType *dia_indices, ValueTypeA *Dinv, const int num_block_rows, int bsize, int bsize_sq)
 {
     const int tid = blockDim.x * blockIdx.x + threadIdx.x;
     int halfwarp_id = tid >> 4;
@@ -573,27 +573,22 @@ void setupBlockJacobiSmoothbBigBlockDiaCsrKernel(const IndexType *row_offsets, c
     volatile ValueTypeA *s_Amat;
     s_Amat = (ValueTypeA *)&schar[0];
     int tile_num = (bsize - 1) / 4 + 1;
-    ValueTypeA *e_out = &temp1[(blockIdx.x * blockDim.x + threadIdx.x) * tile_num * tile_num];
 
     while (halfwarp_id < num_block_rows)
     {
         int offset = halfwarp_id * bsize_sq + i_ind * bsize + j_ind;
         int s_offset = block_halfwarp_id * bsize_sq;
 
-        // Store the diagonal
+        // Load directly into the shared matrix. The former per-thread global
+        // tile scratch had no consumer beyond this copy. The inverse routine
+        // establishes half-warp ordering before elimination; immutable values
+        // remain available to any exceptional-block fallback.
         for (int t1 = 0; t1 < tile_num; t1++)
             for (int t2 = 0; t2 < tile_num; t2++)
                 if ((t1 * 4 + i_ind) < bsize && (t2 * 4 + j_ind) < bsize)
                 {
-                    e_out[t1 * tile_num + t2] = values[bsize_sq * dia_indices[halfwarp_id] + (t1 * 4 + i_ind) * bsize + t2 * 4 + j_ind];
-                }
-
-        // Each thread stores its entry in s_Amat
-        for (int t1 = 0; t1 < tile_num; t1++)
-            for (int t2 = 0; t2 < tile_num; t2++)
-                if ((t1 * 4 + i_ind) < bsize && (t2 * 4 + j_ind) < bsize)
-                {
-                    types::util<ValueTypeA>::volcast( e_out[t1 * tile_num + t2], s_Amat + (s_offset + (t1 * 4 + i_ind) * bsize + t2 * 4 + j_ind) );
+                    const ValueTypeA value = values[bsize_sq * dia_indices[halfwarp_id] + (t1 * 4 + i_ind) * bsize + t2 * 4 + j_ind];
+                    types::util<ValueTypeA>::volcast(value, s_Amat + (s_offset + (t1 * 4 + i_ind) * bsize + t2 * 4 + j_ind));
                 }
 
         compute_block_inverse2<IndexType, ValueTypeA, halfwarps_per_block>
@@ -1125,12 +1120,10 @@ void BlockJacobiSolver<TemplateConfig<AMGX_device, t_vecPrec, t_matPrec, t_indPr
         constexpr int threads_per_block = decltype(threads)::value;
         constexpr int halfwarps_per_block = threads_per_block / 16;
         const int num_blocks = std::min(AMGX_GRID_MAX_SIZE, (int)(A.get_num_rows() - 1) / halfwarps_per_block + 1);
-        const size_t tile_count = (bsize - 1) / 4 + 1;
-        MVector temp(size_t(num_blocks) * threads_per_block * tile_count * tile_count);
         const size_t shared_bytes = sizeof(ValueTypeA) * bsize * bsize * halfwarps_per_block;
         cudaFuncSetCacheConfig(setupBlockJacobiSmoothbBigBlockDiaCsrKernel<IndexType, ValueTypeA, threads_per_block, halfwarps_per_block>, cudaFuncCachePreferL1);
         setupBlockJacobiSmoothbBigBlockDiaCsrKernel<IndexType, ValueTypeA, threads_per_block, halfwarps_per_block><<<num_blocks, threads_per_block, shared_bytes>>>
-            (A_row_offsets_ptr, A_column_indices_ptr, A_nonzero_values_ptr, A_dia_idx_ptr, Dinv_ptr, A.get_num_rows(), bsize, bsize * bsize, temp.raw());
+            (A_row_offsets_ptr, A_column_indices_ptr, A_nonzero_values_ptr, A_dia_idx_ptr, Dinv_ptr, A.get_num_rows(), bsize, bsize * bsize);
         cudaCheckError();
     };
     if (sizeof(ValueTypeA) * bsize * bsize * 32 > 48 * 1024)

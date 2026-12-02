@@ -17,6 +17,7 @@ void coarsenGeometricStrength(const GeometryMatrix &A, GeometryMatrix &Ac, const
                               const int *restriction_rows, const int *restriction_cols);
 bool refreshRetainedCoarseValues(const GeometryMatrix &A, GeometryMatrix &Ac, const int *aggregates,
                                  const int *restriction_rows, const int *restriction_cols);
+size_t retainedRAPStorageBytes(const GeometryMatrix &A);
 
 template<class TConfig>
 void loadGeometricStrength(const Matrix<TConfig> &, float *, cudaStream_t)
