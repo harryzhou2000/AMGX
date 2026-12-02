@@ -292,6 +292,7 @@ void refreshMappedRAP(const GeometryMatrix &A, GeometryMatrix &Ac, const int *gr
     const int grid = std::min(65535, (blocks + 31) / 32);
     switch (A.get_block_dimy())
     {
+        case 4: gatherRAP<4><<<grid, 256, 0, stream>>>(blocks, map->offsets.raw(), map->entries.raw(), A.values.raw(), Ac.values.raw()); break;
         case 5: gatherRAP<5><<<grid, 256, 0, stream>>>(blocks, map->offsets.raw(), map->entries.raw(), A.values.raw(), Ac.values.raw()); break;
         case 6: gatherRAP<6><<<grid, 256, 0, stream>>>(blocks, map->offsets.raw(), map->entries.raw(), A.values.raw(), Ac.values.raw()); break;
         case 7: gatherRAP<7><<<grid, 256, 0, stream>>>(blocks, map->offsets.raw(), map->entries.raw(), A.values.raw(), Ac.values.raw()); break;
@@ -367,7 +368,7 @@ bool refreshRetainedCoarseValues(const GeometryMatrix &A, GeometryMatrix &Ac, co
     const cudaStream_t stream = amgx::thrust::global_thread_handle::get_stream();
     const size_t coarse_blocks = Ac.values.size() / Ac.get_block_size();
     const size_t capacity = size_t(A.get_num_nz()) + (A.hasProps(DIAG) ? A.get_num_rows() : 0);
-    if (Ac.get_num_rows() && Ac.geometric_edge_weights && A.get_block_dimy() >= 5 && A.get_block_dimy() <= 7 &&
+    if (Ac.get_num_rows() && Ac.geometric_edge_weights && A.get_block_dimy() >= 4 && A.get_block_dimy() <= 7 &&
         coarse_blocks > 0 && coarse_blocks < INT_MAX && capacity < INT_MAX)
     {
         refreshMappedRAP(A, Ac, groups, rr, rc, int(coarse_blocks), stream);
